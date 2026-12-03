@@ -4,6 +4,8 @@
 # export_core.py must be reachable from the webapp: put it in the project library
 # (Libraries > python) and import it as below.
 
+import traceback
+
 import dataiku
 from flask import request, jsonify, Response
 
@@ -12,6 +14,7 @@ from export_core import ASSET_TYPES, ID_COLUMNS, build_export, get_user_entities
 DATASETS = {"BDD": "KPI_view_outputmodule"}   # one dataset per asset type
 GOV_DATASET = "governance_uid_community"       # columns: uid, community (adapt the name)
 SECRET_VAR = "export_signing_secret"           # project variable (better: a Dataiku secret)
+DEBUG = True   # True: technical errors are shown in the browser. Set to False in production.
 
 
 def current_uid():
@@ -25,6 +28,13 @@ def get_secret():
     return dataiku.get_custom_variables()[SECRET_VAR]
 
 
+def error_response():
+    """Full traceback always goes to the webapp Log tab; the browser only gets it if DEBUG."""
+    tb = traceback.format_exc()
+    print(tb)
+    return jsonify({"error": tb[-400:] if DEBUG else "Internal error"}), 500
+
+
 @app.route("/whoami")
 def whoami():
     """TEMPORARY - to check what SSO gives you, then compare with the `uid` column. DELETE afterwards."""
@@ -35,12 +45,14 @@ def whoami():
 @app.route("/me")
 def me():
     """Used by the front end to show the allowed entities and the selectable columns."""
-    uid = current_uid()
-    gov = dataiku.Dataset(GOV_DATASET).get_dataframe()
     try:
+        uid = current_uid()
+        gov = dataiku.Dataset(GOV_DATASET).get_dataframe()
         entities = get_user_entities(gov, uid)
     except PermissionError:
         return jsonify({"error": "not authorized"}), 403
+    except Exception:
+        return error_response()
     return jsonify({
         "entities": entities,
         "asset_types": {k: {"columns": v["columns"], "mandatory": ID_COLUMNS}
@@ -68,6 +80,8 @@ def export():
         return jsonify({"error": "not authorized"}), 403
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
+    except Exception:
+        return error_response()
 
     # TODO: write `report` (export_id, uid, rows, entities, timestamp) to an audit dataset
     return Response(

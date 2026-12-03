@@ -135,9 +135,11 @@ async function init() {
   try {
     const resp = await fetch(getWebAppBackendUrl("/me"));
     if (!resp.ok) {
+      let detail = "";
+      try { detail = (await resp.json()).error || ""; } catch (_) {}
       throw new Error(resp.status === 403
         ? "You are not authorized to use this tool."
-        : "Could not load your profile.");
+        : "Could not load your profile (HTTP " + resp.status + "). " + detail);
     }
     state.meta = await resp.json();
     renderEntities();
