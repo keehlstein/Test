@@ -31,9 +31,11 @@ RENAME = {
 }
 
 ID_COLUMNS = ["Asset Id", "Data Id"]   # always exported, never editable
-ENTITY_COLUMN = "Community"            # entity = Community (confirmed)
+# RLS mapping: column "BL" of the output module dataset  <->  column "community" of the users table.
+# NB: the "Community" column of the output module is NOT used for the mapping (export display only).
+ENTITY_COLUMN = "BL"
 
-# Governance table (UID -> Community): one row per (uid, community). Adapt to the real headers.
+# Users table (UID -> BL): one row per (uid, community). Adapt to the real headers.
 GOV_UID_COL = "uid"
 GOV_ENTITY_COL = "community"
 
@@ -57,10 +59,15 @@ NAVY, TEAL, GREY = "1B2A41", "0F9D8A", "8A949C"
 # ----------------------------------------------------------------------------
 # Data preparation
 # ----------------------------------------------------------------------------
+def _n(value):
+    """Normalized form used to compare BL values (ignores case and surrounding spaces)."""
+    return str(value).strip().casefold()
+
+
 def normalize_columns(df, asset_type):
-    """Rename to canonical names and check every expected column is present."""
+    """Rename to canonical names and check every expected column (and the RLS column) is present."""
     df = df.rename(columns=RENAME)
-    missing = [c for c in ASSET_TYPES[asset_type]["columns"] if c not in df.columns]
+    missing = [c for c in ASSET_TYPES[asset_type]["columns"] + [ENTITY_COLUMN] if c not in df.columns]
     if missing:
         raise ValueError(f"Missing columns in dataset: {missing}. Check the RENAME mapping.")
     return df
@@ -76,12 +83,13 @@ def get_user_entities(gov, uid):
 
 
 def apply_rls(df, entities, entity=None):
-    """Keep only the rows of the user's entities. `entity` narrows to one of them."""
+    """Keep only the rows whose BL is one of the user's entities. `entity` narrows to one of them."""
     if entity is not None:
-        if entity not in entities:
+        if _n(entity) not in {_n(e) for e in entities}:
             raise PermissionError("Entity not allowed for this user.")
         entities = [entity]
-    return df[df[ENTITY_COLUMN].astype(str).isin(entities)].copy()
+    allowed = {_n(e) for e in entities}
+    return df[df[ENTITY_COLUMN].fillna("").map(_n).isin(allowed)].copy()
 
 
 def validate_columns(asset_type, selected):
